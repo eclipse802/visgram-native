@@ -48,19 +48,26 @@ jobs:
 
           BUILD_NUMBER=$(( $(git rev-list --count HEAD) + $(cat build_number_offset) ))
 
+          # The fake provisioning profiles in the repo have expired, and Sideloadly re-signs the app
+          # with your Apple ID anyway, so build without provisioning profiles.
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$BAZEL_USER_ROOT" \
             build \
             --configurationPath=/tmp/visgram-configuration.json \
             --codesigningInformationPath=build-system/fake-codesigning \
+            --disableProvisioningProfiles \
             --configuration=release_arm64 \
             --buildNumber="$BUILD_NUMBER"
 
           mkdir -p $GITHUB_WORKSPACE/out
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
-            cp "$f" $GITHUB_WORKSPACE/out/VisGram.ipa
-          done
+          IPA=$(find -L bazel-out/ -maxdepth 5 -path '*-opt-*/bin/Telegram/*.ipa' | head -n 1)
+          if [ -z "$IPA" ]; then
+            echo "::error::No .ipa found in bazel-out"
+            find -L bazel-out/ -maxdepth 5 -name '*.ipa'
+            exit 1
+          fi
+          cp "$IPA" $GITHUB_WORKSPACE/out/VisGram.ipa
           ls -lh $GITHUB_WORKSPACE/out
 
       - uses: actions/upload-artifact@v4
